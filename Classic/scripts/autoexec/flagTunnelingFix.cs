@@ -1,5 +1,6 @@
 //Fixes for collision tunneling and other issues, note only tested in classic
 //Script By:DarkTiger
+//v4.4   - start the lava return when the engine misses it, see DefaultGame::flagLavaTest
 //v4.3   - logic rework remove any skips in the checks
 //v3.8 - removed sweep optimization/ bug fix in old method
 //v3.7 - removed bypass code
@@ -14,6 +15,10 @@ $limitFlagCalls = 1; // prevents frame perfect events witch can cause bad outcom
 $antiCeiling = 1; // note this is auto enabled with $boxStuckFix as it needs to check for this
 $antiObjTunnel = 0;//prevents terrain and interior tunneling more thigns can be added see first part of DefaultGame::flagColTest
 $antiFlagImpluse = 1000;//time out period to prevent explosions from effecting flags on drop/toss
+
+$lavaReturnFix = 1;// starts the lava return for flags dropped while already under lava
+$lavaReturnTime = 3000;// same delay as Flag::onEnterLiquid
+$lavaCheckDelay = 250;// one check this long after a drop, gives the engine time to call onEnterLiquid first
 
 $boxStuckFix = 1;// enables flag offset, spawns the flag outside of the player to keep it from getting stuck
 $flagOffset = 1;// how far to offset the flag  1m seems like it works 90% of the time
@@ -119,6 +124,7 @@ package flagFix{
       }
       %flag.lastFlagCallms = getSimTime();
       parent::playerTouchFlag(%game, %player, %flag);
+      %game.queueLavaTest(%flag);// the touch cancels the lava return even if the flag is not taken
    }
 
    function LCTFGame::playerTouchFlag(%game, %player, %flag){
@@ -130,6 +136,7 @@ package flagFix{
       }
       %flag.lastFlagCallms = getSimTime();
       parent::playerTouchFlag(%game, %player, %flag);
+      %game.queueLavaTest(%flag);// the touch cancels the lava return even if the flag is not taken
    }
 
    function SCtFGame::playerTouchFlag(%game, %player, %flag){
@@ -141,6 +148,7 @@ package flagFix{
       }
       %flag.lastFlagCallms = getSimTime();
       parent::playerTouchFlag(%game, %player, %flag);
+      %game.queueLavaTest(%flag);// the touch cancels the lava return even if the flag is not taken
    }
 
    function PracticeCTFGame::playerTouchFlag(%game, %player, %flag){
@@ -152,30 +160,35 @@ package flagFix{
       }
       %flag.lastFlagCallms = getSimTime();
       parent::playerTouchFlag(%game, %player, %flag);
+      %game.queueLavaTest(%flag);// the touch cancels the lava return even if the flag is not taken
    }
 
    function CTFGame::playerDroppedFlag(%game, %player){
       %flag = %player.holdingFlag;
       %flag.lastDropTime = getSimTime();
       parent::playerDroppedFlag(%game, %player);
+      %game.queueLavaTest(%flag);
    }
 
    function LCTFGame::playerDroppedFlag(%game, %player){
       %flag = %player.holdingFlag;
       %flag.lastDropTime = getSimTime();
       parent::playerDroppedFlag(%game, %player);
+      %game.queueLavaTest(%flag);
    }
 
    function SCtFGame::playerDroppedFlag(%game, %player){
       %flag = %player.holdingFlag;
       %flag.lastDropTime = getSimTime();
       parent::playerDroppedFlag(%game, %player);
+      %game.queueLavaTest(%flag);
    }
 
    function PracticeCTFGame::playerDroppedFlag(%game, %player){
       %flag = %player.holdingFlag;
       %flag.lastDropTime = getSimTime();
       parent::playerDroppedFlag(%game, %player);
+      %game.queueLavaTest(%flag);
    }
 
    function Flag::shouldApplyImpulse(%data, %obj){
@@ -274,6 +287,39 @@ function DefaultGame::flagColTest(%game, %flag, %rsTeam,%fc){
       }
       %player.oldPos[%flag] = %playerPos;
       %player.lastSim[%flag] = getSimTime();
+   }
+}
+
+//The engine only calls Flag::onEnterLiquid when its internal "in liquid" state goes from off to on, and
+//that state is not updated while the flag is carried or on its stand. So a flag that was picked up in lava, or
+//returned from lava, still counts as "in liquid", and if its next drop starts under the lava the return never starts
+function DefaultGame::isFlagInLava(%game, %flag){
+   %pos = %flag.getPosition();
+   //cast down from well above, hits the liquid surface only if the flag is below it
+   %ray = containerRayCast(vectorAdd(%pos, "0 0 1000"), %pos, $TypeMasks::WaterObjectType, %flag);
+   if(!%ray){
+      return 0;
+   }
+   %type = getWord(%ray, 0).liquidType;
+   return %type $= "Lava" || %type $= "HotLava" || %type $= "CrustyLava" || %type $= "Quicksand";
+}
+
+function DefaultGame::flagLavaTest(%game, %flag){
+   if(!$missionRunning || %flag.isHome || isObject(%flag.carrier) || isEventPending(%flag.lavaEnterThread)){
+      return;
+   }
+   if(%game.isFlagInLava(%flag)){
+      %flag.lavaEnterThread = %game.schedule($lavaReturnTime, "flagReturn", %flag);
+   }
+}
+
+//called after a drop or touch, does one check a moment later if the flag is still loose
+function DefaultGame::queueLavaTest(%game, %flag){
+   if(!$lavaReturnFix || !isObject(%flag) || %flag.isHome || isObject(%flag.carrier)){
+      return;
+   }
+   if(!isEventPending(%flag.lavaTestThread)){
+      %flag.lavaTestThread = %game.schedule($lavaCheckDelay, "flagLavaTest", %flag);
    }
 }
 

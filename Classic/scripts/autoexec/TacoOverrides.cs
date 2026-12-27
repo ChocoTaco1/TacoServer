@@ -150,10 +150,14 @@ function DefaultGame::missionLoadDone(%game)
 {
    parent::missionLoadDone(%game);
 
-   InitContainerRadiusSearch("0 0 0",  2048, $TypeMasks::WaterObjectType);
-   while ((%itemObj = containerSearchNext()) != 0)
+   if($globalviscosity $= "")
+      return;
+
+   InitContainerRadiusSearch("0 0 0", 2048, $TypeMasks::WaterObjectType);
+   while((%itemObj = containerSearchNext()) != 0)
    {
-      if(%itemObj.getClassName() $= "WaterBlock")
+      // skips Lava, HotLava and CrustyLava
+      if(%itemObj.getClassName() $= "WaterBlock" && strstr(%itemObj.liquidType, "Lava") == -1)
          %itemObj.viscosity = $globalviscosity;
    }
 }

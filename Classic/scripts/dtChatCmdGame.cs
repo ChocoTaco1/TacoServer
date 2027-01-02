@@ -41,7 +41,7 @@ function chatCmd(%client, %message) //%client is sender
             messageClient(%client, 'msgChatCmd', '\c2/rainsky - changes the sky to a rain sky.');
             messageClient(%client, 'msgChatCmd', '\c2/sandsky - changes the sky to a sand sky.');
             messageClient(%client, 'msgChatCmd', '\c2/nicesky - changes the sky to a variation of four nice skies.');
-            messageClient(%client, 'msgChatCmd', '\c2/normalsky - changes the sky to a fallback sky.');
+            messageClient(%client, 'msgChatCmd', '\c2/normalsky - restores the original sky and weather of the map.');
 			messageClient(%client, 'msgChatCmd', '\c2/spookysky - changes the sky to a halloween sky.');
             messageClient(%client, 'msgChatCmd', '\c2/fireworks - look at some fireworks.');
             messageClient(%client, 'msgChatCmd', '\c2/disableAI  -  as it sounds.');
@@ -54,7 +54,7 @@ function chatCmd(%client, %message) //%client is sender
             messageClient(%client, 'msgChatCmd', '\c2/rainsky - changes the sky to a rain sky.');
             messageClient(%client, 'msgChatCmd', '\c2/sandsky - changes the sky to a sand sky.');
 	        messageClient(%client, 'msgChatCmd', '\c2/nicesky - changes the sky to a variation of four nice skies.');
-            messageClient(%client, 'msgChatCmd', '\c2/normalsky - changes the sky to a fallback sky.');
+            messageClient(%client, 'msgChatCmd', '\c2/normalsky - restores the original sky and weather of the map.');
 			messageClient(%client, 'msgChatCmd', '\c2/spookysky - changes the sky to a halloween sky.');
             messageClient(%client, 'msgChatCmd', '\c2/fireworks - look at some fireworks.');
 			messageClient(%client, 'msgChatCmd', '\c2/aichat - to enable tor disable ai chat.');
@@ -248,28 +248,212 @@ function LogMessage(%client, %msg, %cat) //phantoms chatlogging
 	}
 }
 
+// Remembers the sky the map came with. Skies made by the commands below carry
+// isCmdSky, so only the map's own sky is ever saved, and a new map is picked up by itself.
+function saveMapSky()
+{
+	if(!isObject(Sky))
+	{
+		// Map without a sky and nothing saved yet
+		if($MapSky::visibleDistance $= "")
+		{
+			$MapSky::position = "0 0 0";
+			$MapSky::rotation = "1 0 0 0";
+			$MapSky::scale = "1 1 1";
+			$MapSky::materialList = "sky_lush_blue.dml";
+			$MapSky::fogColor = "0.42 0.42 0.42 1";
+			$MapSky::SkySolidColor = "0.42 0.42 0.42 0";
+			$MapSky::useSkyTextures = "1";
+			$MapSky::visibleDistance = "450";
+			$MapSky::fogDistance = "220";
+			$MapSky::high_visibleDistance = "-1";
+			$MapSky::high_fogDistance = "-1";
+			for(%i = 1; %i <= 3; %i++)
+			{
+				$MapSky::fogVolume[%i] = "0 0 0";
+				$MapSky::fogVolumeColor[%i] = "128 128 128 0";
+				$MapSky::high_fogVolume[%i] = "-1 0 0";
+			}
+		}
+		return;
+	}
+	if(Sky.isCmdSky)
+		return;
+
+	// A new map, or its own weather is back
+	$MapSky::weatherCount = 0;
+
+	// Distances and fog bands, used by every command
+	$MapSky::visibleDistance = Sky.visibleDistance;
+	$MapSky::fogDistance = Sky.fogDistance;
+	$MapSky::high_visibleDistance = Sky.high_visibleDistance;
+	$MapSky::high_fogDistance = Sky.high_fogDistance;
+	$MapSky::fogVolume[1] = Sky.fogVolume1;
+	$MapSky::fogVolume[2] = Sky.fogVolume2;
+	$MapSky::fogVolume[3] = Sky.fogVolume3;
+	$MapSky::fogVolumeColor[1] = Sky.fogVolumeColor1;
+	$MapSky::fogVolumeColor[2] = Sky.fogVolumeColor2;
+	$MapSky::fogVolumeColor[3] = Sky.fogVolumeColor3;
+	$MapSky::high_fogVolume[1] = Sky.high_fogVolume1;
+	$MapSky::high_fogVolume[2] = Sky.high_fogVolume2;
+	$MapSky::high_fogVolume[3] = Sky.high_fogVolume3;
+
+	// The rest, used by /normalsky
+	$MapSky::position = Sky.position;
+	$MapSky::rotation = Sky.rotation;
+	$MapSky::scale = Sky.scale;
+	$MapSky::materialList = Sky.materialList;
+	$MapSky::fogColor = Sky.fogColor;
+	$MapSky::SkySolidColor = Sky.SkySolidColor;
+	$MapSky::useSkyTextures = Sky.useSkyTextures;
+	$MapSky::renderBottomTexture = Sky.renderBottomTexture;
+	$MapSky::windVelocity = Sky.windVelocity;
+	$MapSky::windEffectPrecipitation = Sky.windEffectPrecipitation;
+	$MapSky::cloudSpeed1 = Sky.cloudSpeed1;
+	$MapSky::cloudSpeed2 = Sky.cloudSpeed2;
+	$MapSky::cloudSpeed3 = Sky.cloudSpeed3;
+	$MapSky::cloudHeightPer[0] = Sky.cloudHeightPer[0];
+	$MapSky::cloudHeightPer[1] = Sky.cloudHeightPer[1];
+	$MapSky::cloudHeightPer[2] = Sky.cloudHeightPer[2];
+}
+
+// Remembers one of the map's own weather objects, for /normalsky
+function saveWeather(%obj)
+{
+	%n = $MapSky::weatherCount + 0;
+	$MapSky::weatherCount++;
+
+	%class = %obj.getClassName();
+	$MapSky::weather[%n, class] = %class;
+	$MapSky::weather[%n, dataBlock] = %obj.getDataBlock().getName();
+	$MapSky::weather[%n, position] = %obj.position;
+	$MapSky::weather[%n, rotation] = %obj.rotation;
+	$MapSky::weather[%n, scale] = %obj.scale;
+
+	switch$(%class)
+	{
+		case "Precipitation":
+			$MapSky::weather[%n, percentage] = %obj.percentage;
+			$MapSky::weather[%n, color1] = %obj.color1;
+			$MapSky::weather[%n, color2] = %obj.color2;
+			$MapSky::weather[%n, color3] = %obj.color3;
+			$MapSky::weather[%n, offsetSpeed] = %obj.offsetSpeed;
+			$MapSky::weather[%n, minVelocity] = %obj.minVelocity;
+			$MapSky::weather[%n, maxVelocity] = %obj.maxVelocity;
+			$MapSky::weather[%n, maxNumDrops] = %obj.maxNumDrops;
+			$MapSky::weather[%n, maxRadius] = %obj.maxRadius;
+		case "Lightning":
+			$MapSky::weather[%n, strikesPerMinute] = %obj.strikesPerMinute;
+			$MapSky::weather[%n, strikeWidth] = %obj.strikeWidth;
+			$MapSky::weather[%n, chanceToHitTarget] = %obj.chanceToHitTarget;
+			$MapSky::weather[%n, strikeRadius] = %obj.strikeRadius;
+			$MapSky::weather[%n, boltStartRadius] = %obj.boltStartRadius;
+			$MapSky::weather[%n, color] = %obj.color;
+			$MapSky::weather[%n, fadeColor] = %obj.fadeColor;
+			$MapSky::weather[%n, useFog] = %obj.useFog;
+		case "FireballAtmosphere":
+			$MapSky::weather[%n, dropRadius] = %obj.dropRadius;
+			$MapSky::weather[%n, dropsPerMinute] = %obj.dropsPerMinute;
+			$MapSky::weather[%n, minDropAngle] = %obj.minDropAngle;
+			$MapSky::weather[%n, maxDropAngle] = %obj.maxDropAngle;
+			$MapSky::weather[%n, startVelocity] = %obj.startVelocity;
+			$MapSky::weather[%n, dropHeight] = %obj.dropHeight;
+			$MapSky::weather[%n, dropDir] = %obj.dropDir;
+	}
+}
+
+// Deletes all weather of one kind. The map's own is remembered first.
+function removeWeather(%name)
+{
+	while(isObject(%name))
+	{
+		%obj = nameToID(%name);
+		if(!%obj.isCmdSky)
+			saveWeather(%obj);
+		%obj.delete();
+	}
+}
+
+// Puts back the weather the map came with
+function restoreWeather()
+{
+	for(%n = 0; %n < $MapSky::weatherCount; %n++)
+	{
+		switch$($MapSky::weather[%n, class])
+		{
+			case "Precipitation":
+				%obj = new Precipitation(Precipitation)
+				{
+					position = $MapSky::weather[%n, position];
+					rotation = $MapSky::weather[%n, rotation];
+					scale = $MapSky::weather[%n, scale];
+					dataBlock = $MapSky::weather[%n, dataBlock];
+					percentage = $MapSky::weather[%n, percentage];
+					color1 = $MapSky::weather[%n, color1];
+					color2 = $MapSky::weather[%n, color2];
+					color3 = $MapSky::weather[%n, color3];
+					offsetSpeed = $MapSky::weather[%n, offsetSpeed];
+					minVelocity = $MapSky::weather[%n, minVelocity];
+					maxVelocity = $MapSky::weather[%n, maxVelocity];
+					maxNumDrops = $MapSky::weather[%n, maxNumDrops];
+					maxRadius = $MapSky::weather[%n, maxRadius];
+				};
+			case "Lightning":
+				%obj = new Lightning(Lightning)
+				{
+					position = $MapSky::weather[%n, position];
+					rotation = $MapSky::weather[%n, rotation];
+					scale = $MapSky::weather[%n, scale];
+					dataBlock = $MapSky::weather[%n, dataBlock];
+					strikesPerMinute = $MapSky::weather[%n, strikesPerMinute];
+					strikeWidth = $MapSky::weather[%n, strikeWidth];
+					chanceToHitTarget = $MapSky::weather[%n, chanceToHitTarget];
+					strikeRadius = $MapSky::weather[%n, strikeRadius];
+					boltStartRadius = $MapSky::weather[%n, boltStartRadius];
+					color = $MapSky::weather[%n, color];
+					fadeColor = $MapSky::weather[%n, fadeColor];
+					useFog = $MapSky::weather[%n, useFog];
+				};
+			case "FireballAtmosphere":
+				%obj = new FireballAtmosphere(FireballAtmosphere)
+				{
+					position = $MapSky::weather[%n, position];
+					rotation = $MapSky::weather[%n, rotation];
+					scale = $MapSky::weather[%n, scale];
+					dataBlock = $MapSky::weather[%n, dataBlock];
+					dropRadius = $MapSky::weather[%n, dropRadius];
+					dropsPerMinute = $MapSky::weather[%n, dropsPerMinute];
+					minDropAngle = $MapSky::weather[%n, minDropAngle];
+					maxDropAngle = $MapSky::weather[%n, maxDropAngle];
+					startVelocity = $MapSky::weather[%n, startVelocity];
+					dropHeight = $MapSky::weather[%n, dropHeight];
+					dropDir = $MapSky::weather[%n, dropDir];
+				};
+		}
+		MissionCleanup.add(%obj);
+	}
+}
+
 function removeSky(%sky)
 {
+	saveMapSky();
+
 	if(isObject(Sky))
 		Sky.delete();
 	if(isObject(Precipitation))
-	{
 		alxStopAll();
-		Precipitation.delete();
-	}
-	if(isObject(Lightning))
-		Lightning.delete();
-	if(isObject(FireballAtmosphere))
-		FireballAtmosphere.delete();
-	if(isObject(PlanetSoundEmitter))
-		PlanetSoundEmitter.delete();
-	if(isObject(PlanetSoundEmitter))
+	removeWeather("Precipitation");
+	removeWeather("Lightning");
+	removeWeather("FireballAtmosphere");
+	while(isObject(PlanetSoundEmitter))
 		PlanetSoundEmitter.delete();
 }
 
+// Puts back the sky and weather the map came with
 function normalSky(%sky)
 {
-	if($CurrentSky $= "normal")
+	// Already the map's own sky
+	if(!isObject(Sky) || !Sky.isCmdSky)
 		return;
 
 	MessageAll('Msg', "\c2Looks like the weather is clearing up.");
@@ -278,34 +462,39 @@ function normalSky(%sky)
 
 	new Sky(Sky)
 	{
-		position = "0 0 0";
-		rotation = "1 0 0 0";
-		scale = "1 1 1";
-		cloudHeightPer[0] = "0.349971";
-		cloudHeightPer[1] = "0.25";
-		cloudHeightPer[2] = "0.199973";
-		cloudSpeed1 = "0.0001";
-		cloudSpeed2 = "0.0002";
-		cloudSpeed3 = "0.0003";
-		visibleDistance = "425";
-		useSkyTextures = "1";
-		renderBottomTexture = "0";
-		SkySolidColor = "0.420000 0.420000 0.420000 0.000000";
-		fogDistance = "350";
-		high_visibleDistance = "-1";
-		high_fogDistance = "-1";
-		fogColor = "0.420000 0.420000 0.420000 1.000000";
-		fogVolume1 = "0 0 0";
-		fogVolume2 = "0 0 0";
-		fogVolume3 = "0 0 0";
-		materialList = "sky_lush_blue.dml";
-		windVelocity = "1 1 0";
-		windEffectPrecipitation = "1";
-		fogVolumeColor1 = "128.000000 128.000000 128.000000 -222768174765569861000000000000000000000.000000";
-		fogVolumeColor2 = "128.000000 128.000000 128.000000 0.000000";
-		fogVolumeColor3 = "128.000000 128.000000 128.000000 -170698929442160049000000000000000000000.000000";
+		position = $MapSky::position;
+		rotation = $MapSky::rotation;
+		scale = $MapSky::scale;
+		materialList = $MapSky::materialList;
+		fogColor = $MapSky::fogColor;
+		SkySolidColor = $MapSky::SkySolidColor;
+		useSkyTextures = $MapSky::useSkyTextures;
+		renderBottomTexture = $MapSky::renderBottomTexture;
+		windVelocity = $MapSky::windVelocity;
+		windEffectPrecipitation = $MapSky::windEffectPrecipitation;
+		cloudSpeed1 = $MapSky::cloudSpeed1;
+		cloudSpeed2 = $MapSky::cloudSpeed2;
+		cloudSpeed3 = $MapSky::cloudSpeed3;
+		cloudHeightPer[0] = $MapSky::cloudHeightPer[0];
+		cloudHeightPer[1] = $MapSky::cloudHeightPer[1];
+		cloudHeightPer[2] = $MapSky::cloudHeightPer[2];
+		visibleDistance = $MapSky::visibleDistance;
+		fogDistance = $MapSky::fogDistance;
+		high_visibleDistance = $MapSky::high_visibleDistance;
+		high_fogDistance = $MapSky::high_fogDistance;
+		fogVolume1 = $MapSky::fogVolume[1];
+		fogVolume2 = $MapSky::fogVolume[2];
+		fogVolume3 = $MapSky::fogVolume[3];
+		fogVolumeColor1 = $MapSky::fogVolumeColor[1];
+		fogVolumeColor2 = $MapSky::fogVolumeColor[2];
+		fogVolumeColor3 = $MapSky::fogVolumeColor[3];
+		high_fogVolume1 = $MapSky::high_fogVolume[1];
+		high_fogVolume2 = $MapSky::high_fogVolume[2];
+		high_fogVolume3 = $MapSky::high_fogVolume[3];
 	};
 
+	MissionCleanup.add(Sky);
+	restoreWeather();
 }
 
 function fireSky(%sky)
@@ -328,28 +517,31 @@ function fireSky(%sky)
 		cloudSpeed1 = "0.003";
 		cloudSpeed2 = "0.001";
 		cloudSpeed3 = "0.0008";
-		visibleDistance = "630";
 		useSkyTextures = "1";
 		renderBottomTexture = "0";
 		SkySolidColor = "0.000000 0.000000 0.000000 0.000000";
-		fogDistance = "300";
 		fogColor = "0.500000 0.200000 0.000000 1.000000";
-		fogVolume1 = "0 0 0";
-		fogVolume2 = "0 0 0";
-		fogVolume3 = "0 0 0";
 		materialList = "RedPlanet.dml";
 		windVelocity = "1 0 0";
 		windEffectPrecipitation = "0";
-		fogVolumeColor1 = "128.000000 128.000000 128.000000 -1037713472.000000";
-		fogVolumeColor2 = "128.000000 128.000000 128.000000 -1037713472.000000";
-		fogVolumeColor3 = "128.000000 128.000000 128.000000 -1037713472.000000";
-		high_visibleDistance = "-1";
-		high_fogDistance = "-1";
-		high_fogVolume1 = "-1 3.22439e-42 1.04486e-40";
-		high_fogVolume2 = "-1 1.04845e-40 3.26643e-42";
-		high_fogVolume3 = "-1 3.28324e-42 1.05581e-40";
 
 		cloudSpeed0 = "0.000000 0.000000";
+
+		// The map's own distances and fog bands
+		visibleDistance = $MapSky::visibleDistance;
+		fogDistance = $MapSky::fogDistance;
+		high_visibleDistance = $MapSky::high_visibleDistance;
+		high_fogDistance = $MapSky::high_fogDistance;
+		fogVolume1 = $MapSky::fogVolume[1];
+		fogVolume2 = $MapSky::fogVolume[2];
+		fogVolume3 = $MapSky::fogVolume[3];
+		fogVolumeColor1 = $MapSky::fogVolumeColor[1];
+		fogVolumeColor2 = $MapSky::fogVolumeColor[2];
+		fogVolumeColor3 = $MapSky::fogVolumeColor[3];
+		high_fogVolume1 = $MapSky::high_fogVolume[1];
+		high_fogVolume2 = $MapSky::high_fogVolume[2];
+		high_fogVolume3 = $MapSky::high_fogVolume[3];
+		isCmdSky = "1";
 	};
 
 	MissionCleanup.add(Sky);
@@ -369,6 +561,7 @@ function fireSky(%sky)
 		startVelocity = "300";
 		dropHeight = "2000";
 		dropDir = "0.212 0.212 -0.953998";
+		isCmdSky = "1";
 	};
 	%embers = new Precipitation(Precipitation)
 	{
@@ -387,6 +580,7 @@ function fireSky(%sky)
 		maxVelocity = "0.06";
 		maxNumDrops = "500";
 		maxRadius = "125";
+		isCmdSky = "1";
 	};
 	%firewind =	new AudioEmitter(PlanetSoundEmitter)
 	{
@@ -439,28 +633,31 @@ function rainSky(%sky)
 		cloudSpeed1 = "0.003";
 		cloudSpeed2 = "0.001";
 		cloudSpeed3 = "0.0008";
-		visibleDistance = "650";
 		useSkyTextures = "1";
 		renderBottomTexture = "0";
 		SkySolidColor = "0.520000 0.520000 0.520000 1.000000";
-		fogDistance = "300";
 		fogColor = "0.520000 0.520000 0.520000 1.000000";
-		fogVolume1 = "0 0 0";
-		fogVolume2 = "0 0 0";
-		fogVolume3 = "0 0 0";
 		materialList = "lush_dusk.dml";
 		windVelocity = "1 0 0";
 		windEffectPrecipitation = "1";
-		fogVolumeColor1 = "128.000000 128.000000 128.000000 -222768174765569861000000000000000000000.000000";
-		fogVolumeColor2 = "128.000000 128.000000 128.000000 0.000000";
-		fogVolumeColor3 = "128.000000 128.000000 128.000000 -170698929442160049000000000000000000000.000000";
-		high_visibleDistance = "-1";
-		high_fogDistance = "-1";
-		high_fogVolume1 = "-1 107 1.07457e-38";
-		high_fogVolume2 = "-1 9.69184e-34 8.26766e-44";
-		high_fogVolume3 = "-1 0 3.2509e-38";
 
 		cloudSpeed0 = "0.000000 0.000400";
+
+		// The map's own distances and fog bands
+		visibleDistance = $MapSky::visibleDistance;
+		fogDistance = $MapSky::fogDistance;
+		high_visibleDistance = $MapSky::high_visibleDistance;
+		high_fogDistance = $MapSky::high_fogDistance;
+		fogVolume1 = $MapSky::fogVolume[1];
+		fogVolume2 = $MapSky::fogVolume[2];
+		fogVolume3 = $MapSky::fogVolume[3];
+		fogVolumeColor1 = $MapSky::fogVolumeColor[1];
+		fogVolumeColor2 = $MapSky::fogVolumeColor[2];
+		fogVolumeColor3 = $MapSky::fogVolumeColor[3];
+		high_fogVolume1 = $MapSky::high_fogVolume[1];
+		high_fogVolume2 = $MapSky::high_fogVolume[2];
+		high_fogVolume3 = $MapSky::high_fogVolume[3];
+		isCmdSky = "1";
 	};
 
 	MissionCleanup.add(Sky);
@@ -483,6 +680,7 @@ function rainSky(%sky)
 		maxVelocity = "4";
 		maxNumDrops = "1000";
 		maxRadius = "80";
+		isCmdSky = "1";
 	};
 	%lightning = new Lightning(Lightning)
 	{
@@ -500,6 +698,7 @@ function rainSky(%sky)
 		color = "1.000000 1.000000 1.000000 1.000000";
 		fadeColor = "0.100000 0.100000 1.000000 1.000000";
 		useFog = "0";
+		isCmdSky = "1";
 	};
 	%rainthunder =	new AudioEmitter(PlanetSoundEmitter)
 	{
@@ -576,22 +775,30 @@ function snowSky(%sky)
 		cloudSpeed1 = "0.0001";
 		cloudSpeed2 = "0.0002";
 		cloudSpeed3 = "0.0003";
-		visibleDistance = "450";
 		useSkyTextures = "1";
 		SkySolidColor = "0.365000 0.390000 0.420000 0.000000";
-		fogDistance = "150";
 		fogColor = "0.650000 0.650000 0.700000 1.000000";
-		fogVolume1 = "0 0 0";
-		fogVolume2 = "0 0 0";
-		fogVolume3 = "0 0 0";
 		materialList = "sky_ice_blue.dml";
 		windVelocity = "1 0 0";
 		windEffectPrecipitation = "0";
-		fogVolumeColor1 = "128.000000 128.000000 128.000000 -0.000000";
-		fogVolumeColor2 = "128.000000 128.000000 128.000000 0.000000";
-		fogVolumeColor3 = "128.000000 128.000000 128.000000 0.000000";
 
 		cloudSpeed0 = "0.000000 0.000400";
+
+		// The map's own distances and fog bands
+		visibleDistance = $MapSky::visibleDistance;
+		fogDistance = $MapSky::fogDistance;
+		high_visibleDistance = $MapSky::high_visibleDistance;
+		high_fogDistance = $MapSky::high_fogDistance;
+		fogVolume1 = $MapSky::fogVolume[1];
+		fogVolume2 = $MapSky::fogVolume[2];
+		fogVolume3 = $MapSky::fogVolume[3];
+		fogVolumeColor1 = $MapSky::fogVolumeColor[1];
+		fogVolumeColor2 = $MapSky::fogVolumeColor[2];
+		fogVolumeColor3 = $MapSky::fogVolumeColor[3];
+		high_fogVolume1 = $MapSky::high_fogVolume[1];
+		high_fogVolume2 = $MapSky::high_fogVolume[2];
+		high_fogVolume3 = $MapSky::high_fogVolume[3];
+		isCmdSky = "1";
 	};
 
 	MissionCleanup.add(Sky);
@@ -611,6 +818,7 @@ function snowSky(%sky)
 		maxVelocity = "1.5";
 		maxNumDrops = "2000";
 		maxRadius = "125";
+		isCmdSky = "1";
 	};
 	%snowwind =	new AudioEmitter(PlanetSoundEmitter)
 	{
@@ -661,28 +869,31 @@ function sandSky(%sky)
 		cloudSpeed1 = "0.0001";
 		cloudSpeed2 = "0.0002";
 		cloudSpeed3 = "0.0003";
-		visibleDistance = "620";
 		useSkyTextures = "1";
 		renderBottomTexture = "0";
 		SkySolidColor = "0.390000 0.390000 0.390000 0.000000";
-		fogDistance = "520";
 		fogColor = "0.941100 0.858800 0.490000 1.000000";
-		fogVolume1 = "700 50 100";
-		fogVolume2 = "900 100 200";
-		fogVolume3 = "1000 200 500";
 		materialList = "Lush_l4.dml";
 		windVelocity = "1 0 0";
 		windEffectPrecipitation = "0";
-		fogVolumeColor1 = "128.000000 128.000000 128.000000 0.000000";
-		fogVolumeColor2 = "128.000000 128.000000 128.000000 -198748244414614883000000000000000000000.000000";
-		fogVolumeColor3 = "128.000000 128.000000 128.000000 -222768174765569861000000000000000000000.000000";
-		high_visibleDistance = "-1";
-		high_fogDistance = "-1";
-		high_fogVolume1 = "-1 0 0";
-		high_fogVolume2 = "-1 1.83185e-39 1.8314e-39";
-		high_fogVolume3 = "-1 1.83649e-39 5.46665e+36";
 
 		cloudSpeed0 = "0.000000 0.000000";
+
+		// The map's own distances and fog bands
+		visibleDistance = $MapSky::visibleDistance;
+		fogDistance = $MapSky::fogDistance;
+		high_visibleDistance = $MapSky::high_visibleDistance;
+		high_fogDistance = $MapSky::high_fogDistance;
+		fogVolume1 = $MapSky::fogVolume[1];
+		fogVolume2 = $MapSky::fogVolume[2];
+		fogVolume3 = $MapSky::fogVolume[3];
+		fogVolumeColor1 = $MapSky::fogVolumeColor[1];
+		fogVolumeColor2 = $MapSky::fogVolumeColor[2];
+		fogVolumeColor3 = $MapSky::fogVolumeColor[3];
+		high_fogVolume1 = $MapSky::high_fogVolume[1];
+		high_fogVolume2 = $MapSky::high_fogVolume[2];
+		high_fogVolume3 = $MapSky::high_fogVolume[3];
+		isCmdSky = "1";
 	};
 
 	MissionCleanup.add(Sky);
@@ -732,28 +943,31 @@ function niceSky(%sky)
 			cloudSpeed1 = "0.0001";
 			cloudSpeed2 = "0.0002";
 			cloudSpeed3 = "0.0003";
-			visibleDistance = "950";
 			useSkyTextures = "1";
 			renderBottomTexture = "0";
 			SkySolidColor = "0.390000 0.390000 0.390000 0.000000";
-			fogDistance = "800";
 			fogColor = "0.800000 0.500000 0.300000 1.000000";
-			fogVolume1 = "1700 10 320";
-			fogVolume2 = "0 0 0";
-			fogVolume3 = "0 0 0";
 			materialList = "SOM_TR2_Armageddon.dml";
 			windVelocity = "1 0 0";
 			windEffectPrecipitation = "0";
-			fogVolumeColor1 = "128.000000 128.000000 0.000000 0.000000";
-			fogVolumeColor2 = "128.000000 128.000000 128.000000 -198748244414614883000000000000000000000.000000";
-			fogVolumeColor3 = "128.000000 128.000000 128.000000 -222768174765569861000000000000000000000.000000";
-			high_visibleDistance = "-1";
-			high_fogDistance = "-1";
-			high_fogVolume1 = "-1 -nan -nan";
-			high_fogVolume2 = "-1 -nan -nan";
-			high_fogVolume3 = "-1 -nan -nan";
 
 			cloudSpeed0 = "0.000000 0.000000";
+
+			// The map's own distances and fog bands
+			visibleDistance = $MapSky::visibleDistance;
+			fogDistance = $MapSky::fogDistance;
+			high_visibleDistance = $MapSky::high_visibleDistance;
+			high_fogDistance = $MapSky::high_fogDistance;
+			fogVolume1 = $MapSky::fogVolume[1];
+			fogVolume2 = $MapSky::fogVolume[2];
+			fogVolume3 = $MapSky::fogVolume[3];
+			fogVolumeColor1 = $MapSky::fogVolumeColor[1];
+			fogVolumeColor2 = $MapSky::fogVolumeColor[2];
+			fogVolumeColor3 = $MapSky::fogVolumeColor[3];
+			high_fogVolume1 = $MapSky::high_fogVolume[1];
+			high_fogVolume2 = $MapSky::high_fogVolume[2];
+			high_fogVolume3 = $MapSky::high_fogVolume[3];
+			isCmdSky = "1";
 		};
 
 		MissionCleanup.add(Sky);
@@ -772,28 +986,31 @@ function niceSky(%sky)
 			cloudSpeed1 = "0.0001";
 			cloudSpeed2 = "0.0002";
 			cloudSpeed3 = "0.0003";
-			visibleDistance = "700";
 			useSkyTextures = "1";
 			renderBottomTexture = "0";
 			SkySolidColor = "1.000000 1.000000 1.000000 1.000000";
-			fogDistance = "430";
 			fogColor = "0.200000 0.200000 0.200000 0.000000";
-			fogVolume1 = "0 0 0";
-			fogVolume2 = "0 0 0";
-			fogVolume3 = "0 0 0";
 			materialList = "Euro4_Bleed.dml";
 			windVelocity = "1 1 1";
 			windEffectPrecipitation = "0";
-			fogVolumeColor1 = "2.010000 2.010000 2.010000 10000.000000";
-			fogVolumeColor2 = "1.000000 1.000000 1.000000 0.742938";
-			fogVolumeColor3 = "0.000000 0.000000 0.000000 1.000000";
-			high_visibleDistance = "-1";
-			high_fogDistance = "-1";
-			high_fogVolume1 = "1 0 2.77029e-34";
-			high_fogVolume2 = "1 2.77038e-34 1";
-			high_fogVolume3 = "1 0 1.62236e-07";
 
 			cloudSpeed0 = "0.900000 0.900000";
+
+			// The map's own distances and fog bands
+			visibleDistance = $MapSky::visibleDistance;
+			fogDistance = $MapSky::fogDistance;
+			high_visibleDistance = $MapSky::high_visibleDistance;
+			high_fogDistance = $MapSky::high_fogDistance;
+			fogVolume1 = $MapSky::fogVolume[1];
+			fogVolume2 = $MapSky::fogVolume[2];
+			fogVolume3 = $MapSky::fogVolume[3];
+			fogVolumeColor1 = $MapSky::fogVolumeColor[1];
+			fogVolumeColor2 = $MapSky::fogVolumeColor[2];
+			fogVolumeColor3 = $MapSky::fogVolumeColor[3];
+			high_fogVolume1 = $MapSky::high_fogVolume[1];
+			high_fogVolume2 = $MapSky::high_fogVolume[2];
+			high_fogVolume3 = $MapSky::high_fogVolume[3];
+			isCmdSky = "1";
 		};
 
 		MissionCleanup.add(Sky);
@@ -812,28 +1029,31 @@ function niceSky(%sky)
 			cloudSpeed1 = "0.0001";
 			cloudSpeed2 = "0.0002";
 			cloudSpeed3 = "0.0003";
-			visibleDistance = "560";
 			useSkyTextures = "1";
 			renderBottomTexture = "0";
 			SkySolidColor = "0.260000 0.410000 0.440000 1.000000";
-			fogDistance = "420";
 			fogColor = "0.260000 0.410000 0.440000 1.000000";
-			fogVolume1 = "0 0 0";
-			fogVolume2 = "0 0 0";
-			fogVolume3 = "0 0 0";
 			materialList = "Starfallen.dml";
 			windVelocity = "1 0 0";
 			windEffectPrecipitation = "0";
-			fogVolumeColor1 = "128.000000 128.000000 128.000000 -36610319922801672200.000000";
-			fogVolumeColor2 = "128.000000 128.000000 128.000000 9500070315656657560000000.000000";
-			fogVolumeColor3 = "128.000000 128.000000 128.000000 0.000000";
-			high_visibleDistance = "-1";
-			high_fogDistance = "-1";
-			high_fogVolume1 = "-1 -2.58511e+36 2.28656e-38";
-			high_fogVolume2 = "-1 -1991.03 nan";
-			high_fogVolume3 = "-1 7945.87 7.22445e-09";
 
 			cloudSpeed0 = "0.0000003 0.0000003";
+
+			// The map's own distances and fog bands
+			visibleDistance = $MapSky::visibleDistance;
+			fogDistance = $MapSky::fogDistance;
+			high_visibleDistance = $MapSky::high_visibleDistance;
+			high_fogDistance = $MapSky::high_fogDistance;
+			fogVolume1 = $MapSky::fogVolume[1];
+			fogVolume2 = $MapSky::fogVolume[2];
+			fogVolume3 = $MapSky::fogVolume[3];
+			fogVolumeColor1 = $MapSky::fogVolumeColor[1];
+			fogVolumeColor2 = $MapSky::fogVolumeColor[2];
+			fogVolumeColor3 = $MapSky::fogVolumeColor[3];
+			high_fogVolume1 = $MapSky::high_fogVolume[1];
+			high_fogVolume2 = $MapSky::high_fogVolume[2];
+			high_fogVolume3 = $MapSky::high_fogVolume[3];
+			isCmdSky = "1";
 		};
 
 		MissionCleanup.add(Sky);
@@ -852,28 +1072,31 @@ function niceSky(%sky)
 			cloudSpeed1 = "0.0001";
 			cloudSpeed2 = "0.0002";
 			cloudSpeed3 = "0.0003";
-			visibleDistance = "820";
 			useSkyTextures = "1";
 			renderBottomTexture = "0";
 			SkySolidColor = "0.390000 0.390000 0.390000 0.000000";
-			fogDistance = "700";
 			fogColor = "0.500000 0.610000 0.600000 1.000000";
-			fogVolume1 = "650 110 185";
-			fogVolume2 = "0 0 0";
-			fogVolume3 = "0 0 0";
 			materialList = "flingsky03.dml";
 			windVelocity = "1 0 0";
 			windEffectPrecipitation = "0";
-			fogVolumeColor1 = "128.000000 128.000000 128.000000 0.000000";
-			fogVolumeColor2 = "128.000000 128.000000 128.000000 -198748244414614883000000000000000000000.000000";
-			fogVolumeColor3 = "128.000000 128.000000 128.000000 -222768174765569861000000000000000000000.000000";
-			high_visibleDistance = "-1";
-			high_fogDistance = "-1";
-			high_fogVolume1 = "-1 1.93705e+31 2.37594e-15";
-			high_fogVolume2 = "-1 -16964.7 -4.91925e-08";
-			high_fogVolume3 = "-1 3.35544e+07 0.000931699";
 
 			cloudSpeed0 = "0.000000 0.000000";
+
+			// The map's own distances and fog bands
+			visibleDistance = $MapSky::visibleDistance;
+			fogDistance = $MapSky::fogDistance;
+			high_visibleDistance = $MapSky::high_visibleDistance;
+			high_fogDistance = $MapSky::high_fogDistance;
+			fogVolume1 = $MapSky::fogVolume[1];
+			fogVolume2 = $MapSky::fogVolume[2];
+			fogVolume3 = $MapSky::fogVolume[3];
+			fogVolumeColor1 = $MapSky::fogVolumeColor[1];
+			fogVolumeColor2 = $MapSky::fogVolumeColor[2];
+			fogVolumeColor3 = $MapSky::fogVolumeColor[3];
+			high_fogVolume1 = $MapSky::high_fogVolume[1];
+			high_fogVolume2 = $MapSky::high_fogVolume[2];
+			high_fogVolume3 = $MapSky::high_fogVolume[3];
+			isCmdSky = "1";
 		};
 
 		MissionCleanup.add(Sky);
@@ -902,28 +1125,31 @@ function fireworksSky(%sky)
 		cloudSpeed1 = "0.0001";
 		cloudSpeed2 = "0.0002";
 		cloudSpeed3 = "0.0003";
-		visibleDistance = "560";
 		useSkyTextures = "1";
 		renderBottomTexture = "0";
 		SkySolidColor = "0.260000 0.410000 0.440000 1.000000";
-		fogDistance = "420";
 		fogColor = "0.260000 0.410000 0.440000 1.000000";
-		fogVolume1 = "0 0 0";
-		fogVolume2 = "0 0 0";
-		fogVolume3 = "0 0 0";
 		materialList = "Starfallen.dml";
 		windVelocity = "1 0 0";
 		windEffectPrecipitation = "0";
-		fogVolumeColor1 = "128.000000 128.000000 128.000000 -36610319922801672200.000000";
-		fogVolumeColor2 = "128.000000 128.000000 128.000000 9500070315656657560000000.000000";
-		fogVolumeColor3 = "128.000000 128.000000 128.000000 0.000000";
-		high_visibleDistance = "-1";
-		high_fogDistance = "-1";
-		high_fogVolume1 = "-1 -2.58511e+36 2.28656e-38";
-		high_fogVolume2 = "-1 -1991.03 nan";
-		high_fogVolume3 = "-1 7945.87 7.22445e-09";
 
 		cloudSpeed0 = "0.0000003 0.0000003";
+
+		// The map's own distances and fog bands
+		visibleDistance = $MapSky::visibleDistance;
+		fogDistance = $MapSky::fogDistance;
+		high_visibleDistance = $MapSky::high_visibleDistance;
+		high_fogDistance = $MapSky::high_fogDistance;
+		fogVolume1 = $MapSky::fogVolume[1];
+		fogVolume2 = $MapSky::fogVolume[2];
+		fogVolume3 = $MapSky::fogVolume[3];
+		fogVolumeColor1 = $MapSky::fogVolumeColor[1];
+		fogVolumeColor2 = $MapSky::fogVolumeColor[2];
+		fogVolumeColor3 = $MapSky::fogVolumeColor[3];
+		high_fogVolume1 = $MapSky::high_fogVolume[1];
+		high_fogVolume2 = $MapSky::high_fogVolume[2];
+		high_fogVolume3 = $MapSky::high_fogVolume[3];
+		isCmdSky = "1";
 	};
 
 	MissionCleanup.add(Sky);
@@ -1005,29 +1231,32 @@ function spookySky(%sky)
 		cloudSpeed1 = "0.0001";
 		cloudSpeed2 = "0.0002";
 		cloudSpeed3 = "0.0003";
-		visibleDistance = "350";
 		useSkyTextures = "1";
 		renderBottomTexture = "0";
 		SkySolidColor = "0.000000 0.000000 0.000000 1.000000";
-		fogDistance = "150";
 		fogColor = "0.000000 0.000000 0.000000 1.000000";
-		fogVolume1 = "0 0 0";
-		fogVolume2 = "0 0 0";
-		fogVolume3 = "0 0 0";
 		materialList = "nef_night1.dml";
 		windVelocity = "1 0 0";
 		windEffectPrecipitation = "0";
-		fogVolumeColor1 = "128.000000 128.000000 128.000000 -1037713472.000000";
-		fogVolumeColor2 = "128.000000 128.000000 128.000000 -1037713472.000000";
-		fogVolumeColor3 = "128.000000 128.000000 128.000000 -1037713472.000000";
-		high_visibleDistance = "-1";
-		high_fogDistance = "-1";
-		high_fogVolume1 = "-1 6.94105e-41 6.95941e-41";
-		high_fogVolume2 = "-1 2.01181 6.95955e-41";
-		high_fogVolume3 = "-1 6.94147e-41 6.95941e-41";
 
 		locked = "true";
 		cloudSpeed0 = "0.000000 0.000000";
+
+		// The map's own distances and fog bands
+		visibleDistance = $MapSky::visibleDistance;
+		fogDistance = $MapSky::fogDistance;
+		high_visibleDistance = $MapSky::high_visibleDistance;
+		high_fogDistance = $MapSky::high_fogDistance;
+		fogVolume1 = $MapSky::fogVolume[1];
+		fogVolume2 = $MapSky::fogVolume[2];
+		fogVolume3 = $MapSky::fogVolume[3];
+		fogVolumeColor1 = $MapSky::fogVolumeColor[1];
+		fogVolumeColor2 = $MapSky::fogVolumeColor[2];
+		fogVolumeColor3 = $MapSky::fogVolumeColor[3];
+		high_fogVolume1 = $MapSky::high_fogVolume[1];
+		high_fogVolume2 = $MapSky::high_fogVolume[2];
+		high_fogVolume3 = $MapSky::high_fogVolume[3];
+		isCmdSky = "1";
 	};
 
 	MissionCleanup.add(Sky);
